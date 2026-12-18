@@ -1,0 +1,1 @@
+{"name":"sealfall","private":true,"scripts":{"dossier":"mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts","serve":"node serve.ts","shots":"node shots.mjs","test":"node test.mjs"},"type":"module","version":"1.0.0"}
