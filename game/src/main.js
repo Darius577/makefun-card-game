@@ -58,6 +58,8 @@ function shotTable() {
   duel.playerLife = 14;
   duel.rivalLife = 17;
   selected = 0;
+  // freeze the chain moment on the cover: the last exchange chained on Heaven
+  flash = { x: 377, y: 418, text: 'CHAIN x2! 连印', color: '#c73e2e', until: Infinity };
 }
 
 const shot = params.get('shot');
@@ -130,7 +132,7 @@ function drawCard(card, x, y, w, h, opts = {}) {
     text(`${affix.glyph} ${affix.name}`, x + w / 2, y + h * 0.52 + 20, 13, ink.dark, SANS, 'center', 'bold');
     text(`${ink.name} ${card.rank}`, x + w / 2, y + h - 8, 12, FADE, SANS, 'center');
   } else {
-    text(`${affix.glyph} ${affix.name}`, x + 6, y + h - 7, 11, ink.dark, SANS, 'left', 'bold');
+    text(`${affix.glyph}${affix.name}`, x + 5, y + h - 6, 10, ink.dark, SANS, 'left', 'bold');
   }
   if (opts.power != null) {
     ctx.beginPath(); ctx.arc(x + w - 4, y + h - 4, 15, 0, Math.PI * 2);
@@ -214,8 +216,9 @@ function drawDuel() {
   // header: rival, paper lives, round
   rect(24, 22, 62, 62, inkById[rival.ink].color, '#26221c', 2);
   text(rival.glyph, 55, 68, 38, '#fdf8ec', SERIF, 'center', 'bold');
-  text(`${rival.name} · 印师${rival.glyph}`, 100, 50, 25, INKC, SERIF, 'left', 'bold');
-  text(`favours ${inkById[rival.ink].name} ${inkById[rival.ink].glyph} · signature ${rival.affix} · "${rival.line}"`, 100, 76, 13, FADE);
+  text('SEALFALL 落印 — stamp, chain, counter: every rival reads your last seal', 100, 30, 14, '#c73e2e', SANS, 'left', 'bold');
+  text(`${rival.name} · 印师${rival.glyph}`, 100, 60, 26, INKC, SERIF, 'left', 'bold');
+  text(`favours ${inkById[rival.ink].name} ${inkById[rival.ink].glyph} · signature ${rival.affix} · "${rival.line}"`, 100, 82, 13, FADE);
   const lifeBar = (x, y, label, life, max, color) => {
     text(label, x, y, 13, FADE, SANS, 'left', 'bold');
     rect(x, y + 6, 190, 16, '#d8c9a6', '#26221c', 1);
@@ -228,7 +231,8 @@ function drawDuel() {
 
   // left rail: intent, wheel, chain rules, relics
   rect(24, 100, 216, 452, 'rgba(253,248,236,0.8)', '#26221c', 1.5);
-  text('⚠ INTENT 预告', 38, 128, 14, '#c73e2e', SANS, 'left', 'bold');
+  rect(24, 100, 216, 104, 'rgba(199,62,46,0.13)', '#c73e2e', 2.5);
+  text('⚠ INTENT 预告', 38, 128, 15, '#c73e2e', SANS, 'left', 'bold');
   wrap(intentLine(d), 38, 150, 190, 13.5, INKC, 18);
   counterWheel(132, 330, 46);
   text('CHAIN SEAL 连印', 38, 452, 13, '#c73e2e', SANS, 'left', 'bold');
@@ -245,19 +249,25 @@ function drawDuel() {
 
   // three scrolls
   d.scrolls.forEach((scroll, si) => {
-    const x = 268 + si * 232, y = 244, w = 218, h = 308;
+    const x = 268 + si * 232, y = 244, w = 218, h = 316;
     const t = scrollTotals(scroll);
-    rect(x, y, w, h, 'rgba(253,248,236,0.9)', si === 1 ? '#b8860b' : '#26221c', 2);
+    const diff = t.player - t.rival;
+    rect(x, y, w, h, 'rgba(253,248,236,0.9)', diff > 0 ? '#b8860b' : diff < 0 ? '#c73e2e' : '#26221c', diff !== 0 ? 3.5 : 2);
     rect(x, y, w, 40, inkById[['vermilion', 'celadon', 'gold'][si]].dark);
     text(`${scroll.glyph} ${scroll.name.toUpperCase()}`, x + 12, y + 27, 16, '#fdf8ec', SANS, 'left', 'bold');
-    text(`${t.player}–${t.rival}`, x + w - 12, y + 28, 19, '#fdf8ec', SANS, 'right', 'bold');
+    text(`${t.player}–${t.rival}`, x + w - 12, y + 29, 22, '#fdf8ec', SANS, 'right', 'bold');
+    if (diff !== 0) {
+      const tag = diff > 0 ? `▲ YOU LEAD +${diff}` : `▼ RIVAL LEADS +${-diff}`;
+      rect(x + w - 118, y + 44, 110, 20, diff > 0 ? '#b8860b' : '#c73e2e');
+      text(tag, x + w - 63, y + 58, 11, '#fdf8ec', SANS, 'center', 'bold');
+    }
     text('rival stamps', x + 12, y + 60, 11, FADE, SANS, 'left', 'bold');
     scroll.rival.forEach((s, i) => drawCard(s.card, x + 12 + (i % 3) * 66, y + 66 + Math.floor(i / 3) * 76, 58, 70, { power: s.power }));
     ctx.setLineDash([5, 4]); ctx.strokeStyle = '#b8a67e';
-    ctx.beginPath(); ctx.moveTo(x + 8, y + 222); ctx.lineTo(x + w - 8, y + 222); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + 8, y + 218); ctx.lineTo(x + w - 8, y + 218); ctx.stroke();
     ctx.setLineDash([]);
-    text('your stamps — click scroll to stamp here', x + 12, y + 240, 11, '#3e7d6b', SANS, 'left', 'bold');
-    scroll.player.forEach((s, i) => drawCard(s.card, x + 12 + (i % 3) * 66, y + 246 + Math.floor(i / 3) * 76, 58, 58, { power: s.power }));
+    text('your stamps ↓ stamp here', x + 12, y + 236, 11, '#3e7d6b', SANS, 'left', 'bold');
+    scroll.player.forEach((s, i) => drawCard(s.card, x + 12 + (i % 3) * 66, y + 242 + Math.floor(i / 3) * 66, 58, 62, { power: s.power }));
     buttons.push({ x, y, w, h, action: () => stampSelected(si) });
   });
 
@@ -268,7 +278,7 @@ function drawDuel() {
   if (hint) wrap(hint.text, 988, 150, 254, 13.5, '#f3e9d2', 18);
   text('BATTLE LOG 战报', 988, 216, 14, '#e8b64c', SANS, 'left', 'bold');
   let ly = 240;
-  for (const line of d.log.slice(-9)) ly = wrap(line, 988, ly, 254, 12, '#e9dcc0', 16) + 3;
+  for (const line of d.log.slice(-7)) ly = wrap(line, 988, ly, 254, 12.5, '#e9dcc0', 17) + 4;
 
   // player hand
   text('YOUR HAND — pick a seal, then a scroll', 268, 584, 13, FADE, SANS, 'left', 'bold');
@@ -279,7 +289,13 @@ function drawDuel() {
     buttons.push({ x, y, w: 108, h: 138, action: () => { selected = i; beep(520); } });
   });
   if (flash && performance.now() < flash.until) {
-    text(flash.text, flash.x, flash.y, 30, flash.color, SERIF, 'center', 'bold');
+    ctx.save();
+    ctx.translate(flash.x, flash.y); ctx.rotate(-0.07);
+    ctx.font = `bold 34px ${SERIF}`; ctx.textAlign = 'center';
+    ctx.lineWidth = 7; ctx.strokeStyle = '#fdf8ec';
+    ctx.strokeText(flash.text, 0, 0);
+    ctx.fillStyle = flash.color; ctx.fillText(flash.text, 0, 0);
+    ctx.restore();
   }
   scaleStrip();
 }
