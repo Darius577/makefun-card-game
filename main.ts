@@ -1,29 +1,14 @@
-// SEALFALL's hand-in program (Node 22+, standard library only).
-// It copies this repository's game/ and screenshots/ into the output
-// directory and writes /output/dossier.json with the kit's vendored
-// buildDossier, the summary the judge reads.
-//
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-// (Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output.)
-
-import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+// SEALFALL hand-in: stage game/ + screenshots/ into the output folder
+// and let the kit's dossier builder summarise them for the judge.
+// Locally:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import {
-  buildDossier,
-  DossierError,
-  type DossierCaps,
-} from './vendor/makefun-game.ts';
+import { buildDossier, DossierError } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const gameDir = join(here, 'game');
-const shotsDir = join(here, 'screenshots');
+const root = new URL('.', import.meta.url).pathname;
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-// The scorer's own caps: at most 4 screenshots of 256 KiB, at most 993
-// files and 48 MiB under game/, and a dossier text of at most 160 KiB.
-const caps: DossierCaps = {
+const caps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
@@ -31,70 +16,45 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 
-function countTreeEntries(dir: string): number {
-  let total = 0;
-  const stack = [dir];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      total += 1;
-      if (entry.isDirectory()) stack.push(join(current, entry.name));
-    }
+function walk(dir: string, acc: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    acc.push(path);
+    if (entry.isDirectory()) walk(path, acc);
   }
-  return total;
+  return acc;
 }
 
-function treeBytes(dir: string): number {
-  let total = 0;
-  const stack = [dir];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const path = join(current, entry.name);
-      if (entry.isDirectory()) stack.push(path);
-      else if (entry.isFile()) total += statSync(path).size;
-    }
-  }
-  return total;
+mkdirSync(join(out, 'game'), { recursive: true });
+mkdirSync(join(out, 'screenshots'), { recursive: true });
+cpSync(join(root, 'game'), join(out, 'game'), { recursive: true });
+if (existsSync(join(root, 'screenshots'))) {
+  cpSync(join(root, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 }
 
-function main(): void {
-  mkdirSync(outDir, { recursive: true });
-  mkdirSync(join(outDir, 'game'), { recursive: true });
-  mkdirSync(join(outDir, 'screenshots'), { recursive: true });
-  cpSync(gameDir, join(outDir, 'game'), { recursive: true });
-  if (existsSync(shotsDir)) cpSync(shotsDir, join(outDir, 'screenshots'), { recursive: true });
+const staged = walk(join(out, 'game'));
+const stagedBytes = staged.reduce(
+  (sum, p) => sum + (statSync(p).isFile() ? statSync(p).size : 0), 0,
+);
+const shots = readdirSync(join(out, 'screenshots')).filter((n) => !n.startsWith('.')).sort();
+console.log(`SEALFALL staged: game ${staged.length} entries / ${stagedBytes} bytes; shots ${shots.join(', ')}`);
+for (const name of shots) {
+  console.log(`  ${name} ${statSync(join(out, 'screenshots', name)).size} bytes`);
+}
 
-  const gameEntries = countTreeEntries(join(outDir, 'game'));
-  const gameBytes = treeBytes(join(outDir, 'game'));
-  const shotNames = readdirSync(join(outDir, 'screenshots'))
-    .filter((name) => !name.startsWith('.'))
-    .sort();
-  console.log(`game/: ${gameEntries} entries, ${gameBytes} bytes`);
-  console.log(`screenshots/: ${shotNames.length} files: ${shotNames.join(', ')}`);
-  for (const name of shotNames) {
-    console.log(`  ${name}: ${statSync(join(outDir, 'screenshots', name)).size} bytes`);
+try {
+  const dossier = buildDossier(out, caps);
+  writeFileSync(join(out, 'dossier.json'), dossier);
+  console.log(`dossier.json ${Buffer.byteLength(dossier)} bytes`);
+  if (Buffer.byteLength(dossier) > 1572864) {
+    console.error('dossier exceeds the 1.5 MiB cap');
+    process.exitCode = 1;
   }
-
-  try {
-    writeFileSync(join(outDir, 'dossier.json'), buildDossier(outDir, caps));
-  } catch (err) {
-    if (err instanceof DossierError) {
-      console.error(`main.ts: buildDossier refused this entry: ${err.message}`);
-      process.exitCode = 1;
-      return;
-    }
+} catch (err) {
+  if (err instanceof DossierError) {
+    console.error(`dossier refused: ${err.message}`);
+    process.exitCode = 1;
+  } else {
     throw err;
   }
-  const dossierPath = join(outDir, 'dossier.json');
-  const dossierBytes = statSync(dossierPath).size;
-  if (dossierBytes > 1572864) {
-    console.error(`main.ts: dossier.json is ${dossierBytes} bytes (max 1,572,864)`);
-    process.exitCode = 1;
-    return;
-  }
-  const dossierHash = createHash('sha256').update(readFileSync(dossierPath)).digest('hex');
-  console.log(`dossier.json: ${dossierBytes} bytes, sha256 ${dossierHash}`);
 }
-
-main();
